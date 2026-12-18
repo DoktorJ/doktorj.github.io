@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Check 9: cookie-free API test</title>
+<style>
+  body { font: 15px/1.45 system-ui, sans-serif; margin: 16px; max-width: 760px; }
+  input { width: 100%; box-sizing: border-box; padding: 8px; font-size: 14px; }
+  button { margin: 6px 6px 6px 0; padding: 10px 14px; font-size: 15px; }
+  pre { background: #f4f4f4; padding: 10px; white-space: pre-wrap; word-break: break-all; min-height: 3em; }
+  .note { color: #555; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Check 9: cookie-free API test</h1>
+<p class="note">This page lives on its own site and calls the Apps Script without sending any Google cookies, so the browser's signed-in accounts shouldn't matter.</p>
+
+<label>PUBLIC /exec URL
+  <input id="exec" placeholder="https://script.google.com/macros/s/…/exec"></label>
+
+<div>
+  <button onclick="info()">Get info</button>
+  <button onclick="issue()">Simulate correct PIN</button>
+</div>
+<p class="note">After "Simulate correct PIN", reload this page. It should keep the token (it's in this page's own address) and show "token: YES".</p>
+
+<pre id="log"></pre>
+
+<script>
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent += new Date().toLocaleTimeString() + '  ' + m + '\n'; };
+
+// The exec URL and token live in this page's own address: ?exec=…#t=…
+const params = new URLSearchParams(location.search);
+$('exec').value = params.get('exec') || '';
+const tokenFromHash = () => new URLSearchParams(location.hash.slice(1)).get('t') || '';
+
+function saveExec() {
+  const p = new URLSearchParams(location.search);
+  p.set('exec', $('exec').value.trim());
+  history.replaceState(null, '', '?' + p.toString() + location.hash);
+}
+
+async function api(body) {
+  const url = $('exec').value.trim();
+  if (!url) throw new Error('Paste the PUBLIC /exec URL first.');
+  saveExec();
+  const res = await fetch(url, {
+    method: 'POST',
+    body: JSON.stringify(body),   // text/plain: no CORS preflight
+    credentials: 'omit',          // no Google cookies, so no account rewriting
+    redirect: 'follow',
+  });
+  const text = await res.text();
+  try { return JSON.parse(text); }
+  catch { throw new Error('Not JSON (HTTP ' + res.status + '): ' + text.slice(0, 200)); }
+}
+
+async function info() {
+  try { log('info: ' + JSON.stringify(await api({ action: 'info', token: tokenFromHash() }), null, 1)); }
+  catch (e) { log('info failed: ' + e.message); }
+}
+
+async function issue() {
+  try {
+    const r = await api({ action: 'issueToken' });
+    if (!r.ok) { log('issueToken error: ' + r.error); return; }
+    history.replaceState(null, '', location.pathname + location.search + '#t=' + encodeURIComponent(r.token));
+    log('Token issued and stored in this page\'s address. Reload the page, then it will check the token.');
+  } catch (e) { log('issueToken failed: ' + e.message); }
+}
+
+if ($('exec').value) info();
+</script>
+</body>
+</html>
